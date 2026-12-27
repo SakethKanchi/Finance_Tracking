@@ -1,1 +1,3 @@
-pandas tabulate matplotlib
+pandas
+tabulate
+matplotlib
