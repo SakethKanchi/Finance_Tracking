@@ -1,28 +1,27 @@
 from datetime import datetime
 
-date_format = "%d-%m-%Y"
+DATE_FORMAT = "%d-%m-%Y"
 CATEGORIES = {"I": "Income", "E": "Expense"}
 
-def get_date(prompt, allow_default=False):
-    date_str = input(prompt)
-    if allow_default and not date_str:
-        return datetime.today().strftime(date_format)
-    try:
-        valid_date = datetime.strptime(date_str,date_format)
-        return valid_date.strftime(date_format)
-    except ValueError:
-        print("Invalid Date format. Enter the date in dd-mm-YYYY format ⚠️")
-        return get_date(prompt,allow_default)
+def get_date(prompt, blank_value=None):
+    while True:
+        date_str = input(prompt)
+        if blank_value is not None and not date_str:
+            return blank_value
+        try:
+            return datetime.strptime(date_str, DATE_FORMAT).strftime(DATE_FORMAT)
+        except ValueError:
+            print("Invalid Date format. Enter the date in dd-mm-YYYY format ⚠️")
 
 def get_amount():
-    try:
-        amount = float(input("Enter the amount: "))
-        if amount <= 0:
-            raise ValueError("Amount must be a non-negative non-zero value.")
-        return amount
-    except ValueError as e:
-        print(e)
-        return get_amount()
+    while True:
+        try:
+            amount = float(input("Enter the amount: "))
+            if amount <= 0:
+                raise ValueError("Amount must be greater than zero.")
+            return amount
+        except ValueError as error:
+            print(error)
 
 
 def get_category():

@@ -3,7 +3,7 @@ import csv
 import os
 import matplotlib.pyplot as plt
 from datetime import datetime
-from data_entry import get_amount, get_category, get_date, get_description
+from data_entry import DATE_FORMAT, get_amount, get_category, get_date, get_description
 from tabulate import tabulate
 
 
@@ -11,7 +11,12 @@ class CSVManager:
     CSV_FILE = "finance_data.csv"
     BACKUP_FILE = "finance_data_backup.csv"
     COLUMNS = ["Date", "Amount", "Category", "Description"]
-    DATE_FORMAT = "%d-%m-%Y"
+
+    @classmethod
+    def _read_transactions(cls):
+        df = pd.read_csv(cls.CSV_FILE)
+        df["Date"] = pd.to_datetime(df["Date"], format=DATE_FORMAT)
+        return df
 
     @classmethod
     def _create_backup(cls):
@@ -27,7 +32,7 @@ class CSVManager:
             df = pd.read_csv(cls.CSV_FILE)
             if not all(col in df.columns for col in cls.COLUMNS):
                 raise ValueError("Invalid columns in data file")
-            pd.to_datetime(df["Date"], format=cls.DATE_FORMAT)
+            pd.to_datetime(df["Date"], format=DATE_FORMAT)
             df["Amount"] = pd.to_numeric(df["Amount"])
             return True
         except Exception as e:
@@ -52,18 +57,15 @@ class CSVManager:
 
     @classmethod
     def add_entry(cls, date, amount, category, description):
-        # Add a new transaction entry
-        cls._create_backup()
-        new_entry = {
-            "Date": date,
-            "Amount": amount,
-            "Category": category,
-            "Description": description
-        }
         try:
+            cls._create_backup()
+            with open(cls.CSV_FILE, "rb") as csvfile:
+                csvfile.seek(-1, os.SEEK_END)
+                needs_newline = csvfile.read(1) not in (b"\n", b"\r")
             with open(cls.CSV_FILE, "a", newline="") as csvfile:
-                writer = csv.DictWriter(csvfile, fieldnames=cls.COLUMNS)
-                writer.writerow(new_entry)
+                if needs_newline:
+                    csvfile.write("\n")
+                csv.writer(csvfile).writerow((date, amount, category, description))
             print("✅ Entry added successfully")
             return True
         except Exception as e:
@@ -77,12 +79,11 @@ class CSVManager:
             print("ℹ️ No transactions found")
             return
         
-        df["Date"] = pd.to_datetime(df["Date"], format=cls.DATE_FORMAT)
         df = df.sort_values("Date", ascending=False)
         
         print(f"\n📊 {title}")
         print(tabulate(
-            df.assign(Date=df["Date"].dt.strftime(cls.DATE_FORMAT)),
+            df.assign(Date=df["Date"].dt.strftime(DATE_FORMAT)),
             headers="keys",
             tablefmt="fancy_grid",
             showindex=False,
@@ -100,12 +101,11 @@ class CSVManager:
     def get_transactions(cls, start_date=None, end_date=None):
         # Get transactions with optional date filtering
         try:
-            df = pd.read_csv(cls.CSV_FILE)
-            df["Date"] = pd.to_datetime(df["Date"], format=cls.DATE_FORMAT)
-            
+            df = cls._read_transactions()
+
             if start_date and end_date:
-                start = datetime.strptime(start_date, cls.DATE_FORMAT)
-                end = datetime.strptime(end_date, cls.DATE_FORMAT)
+                start = datetime.strptime(start_date, DATE_FORMAT)
+                end = datetime.strptime(end_date, DATE_FORMAT)
                 mask = (df["Date"] >= start) & (df["Date"] <= end)
                 df = df.loc[mask]
                 title = f"Transactions from {start_date} to {end_date}"
@@ -122,14 +122,12 @@ class CSVManager:
     def get_monthly_summary(cls):
         # Generate monthly summary report
         try:
-            df = pd.read_csv(cls.CSV_FILE)
-            df["Date"] = pd.to_datetime(df["Date"], format=cls.DATE_FORMAT)
+            df = cls._read_transactions()
             df["Month"] = df["Date"].dt.to_period("M")
-            
-            summary = df.groupby(["Month", "Category"]).sum(numeric_only=True).unstack()
-            summary.columns = summary.columns.droplevel()
-            summary = summary.fillna(0)
-            summary["Net"] = summary.get("Income", 0) - summary.get("Expense", 0)
+
+            summary = df.groupby(["Month", "Category"])["Amount"].sum().unstack()
+            summary = summary.reindex(columns=["Income", "Expense"]).fillna(0)
+            summary["Net"] = summary["Income"] - summary["Expense"]
             
             print("\n📅 Monthly Summary")
             print(tabulate(
@@ -196,7 +194,8 @@ def add_transaction():
     # Handle transaction addition flow
     clear_screen()
     print("➕ Add New Transaction\n")
-    date = get_date("Enter date (dd-mm-yyyy) or leave blank for today: ", allow_default=True)
+    today = datetime.today().strftime(DATE_FORMAT)
+    date = get_date("Enter date (dd-mm-yyyy) or leave blank for today: ", blank_value=today)
     amount = get_amount()
     category = get_category()
     while category is None:
@@ -231,8 +230,8 @@ def view_transactions():
         CSVManager.get_monthly_summary()
     elif choice == "4":
         clear_screen()
-        start_date = get_date("Start date (dd-mm-yyyy) or leave blank for all time: ", allow_default=True)
-        end_date = get_date("End date (dd-mm-yyyy) or leave blank for all time: ", allow_default=True)
+        start_date = get_date("Start date (dd-mm-yyyy) or leave blank for all time: ", blank_value="")
+        end_date = get_date("End date (dd-mm-yyyy) or leave blank for all time: ", blank_value="")
         df = CSVManager.get_transactions(
             start_date if start_date else None,
             end_date if end_date else None
